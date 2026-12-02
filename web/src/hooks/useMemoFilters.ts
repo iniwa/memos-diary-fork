@@ -4,33 +4,13 @@ import { type MemoTimeBasis, useView } from "@/contexts/ViewContext";
 import useCurrentUser from "@/hooks/useCurrentUser";
 import { useDevicePreferences } from "@/hooks/useDevicePreferences";
 import { useMemoViews } from "@/hooks/useUserQueries";
-import { buildTimestampRangeFilter, getLocalDayTimestampRange, getTimeBasisField } from "@/lib/calendar-utils";
+import { buildTimestampRangeFilter, getLocalDayTimestampRange, getLocalMonthTimestampRange, getTimeBasisField } from "@/lib/calendar-utils";
 import { combineCELFilters, TOP_LEVEL_MEMO_FILTER } from "@/lib/cel-filter";
 import { getMemoViewId } from "@/lib/memo-views";
 import { buildMemoCreatorFilter, getVisibilityName } from "@/lib/resource-names";
 import { Visibility } from "@/types/proto/api/memo_service_pb";
 
 const escapeFilterValue = (value: string): string => JSON.stringify(value);
-
-const MONTH_RE = /^(\d{4})-(\d{2})$/;
-
-/**
- * Convert a `YYYY-MM` month filter value into the epoch-second boundaries of
- * that month in the viewer's local time zone. The boundaries are local — the
- * same basis the `displayTime` day filter and the activity calendar use — so
- * they are emitted as `timestamp(<epoch>)` rather than as CEL timestamp
- * accessors, which extract in UTC and would shift the month by the UTC offset.
- */
-export function parseMonthFilterRange(value: string): { start: number; end: number } | undefined {
-  const match = MONTH_RE.exec(value);
-  if (!match) return undefined;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  if (month < 1 || month > 12) return undefined;
-  const start = new Date(year, month - 1, 1, 0, 0, 0, 0).getTime() / 1000;
-  const end = new Date(year, month, 1, 0, 0, 0, 0).getTime() / 1000;
-  return { start, end };
-}
 
 export interface UseMemoFiltersOptions {
   creatorName?: string;
@@ -45,7 +25,7 @@ interface BuildMemoFilterOptions {
   includePinned: boolean;
   selectedMemoViewFilter?: string;
   visibilities?: Visibility[];
-  /** Which timestamp a `displayTime` day filter selects on; defaults to creation time. */
+  /** Which timestamp calendar day and month filters select on; defaults to creation time. */
   timeBasis?: MemoTimeBasis;
   /** Leaves comments out. A memo list includes them unless its filter says otherwise. */
   topLevelOnly?: boolean;
@@ -99,9 +79,9 @@ export const buildMemoFilter = ({
     } else if (filter.factor === "attachment.hasImage") {
       conditions.push("has_image_attachment");
     } else if (filter.factor === "displayMonth") {
-      const range = parseMonthFilterRange(filter.value);
+      const range = getLocalMonthTimestampRange(filter.value);
       if (range) {
-        conditions.push(`created_ts >= timestamp(${range.start}) && created_ts < timestamp(${range.end})`);
+        conditions.push(buildTimestampRangeFilter(getTimeBasisField(timeBasis), range));
       }
     } else if (filter.factor === "property.hasAttachments") {
       conditions.push(`has_attachments`);
@@ -144,7 +124,7 @@ export const useMemoFilters = (options: UseMemoFiltersOptions = {}): string | un
 
   const { filters } = useMemoFilterContext();
   const selectedMemoViewFilter = useSelectedMemoViewFilter();
-  // The sidebar calendar buckets days by this basis, so a picked day must select on it too.
+  // The sidebar calendar buckets days by this basis, so a picked day or month must select on it too.
   const { timeBasis } = useView();
   const { includeComments } = useDevicePreferences();
 

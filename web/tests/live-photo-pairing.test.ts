@@ -29,6 +29,30 @@ describe("Apple Live Photo local file pairing", () => {
     });
   });
 
+  it("pairs files case-insensitively without reordering an interleaved upload", () => {
+    const [video, unrelated, still] = pairAppleLivePhotoFiles([
+      localFile("IMG_0001.MOV", "video/quicktime", "blob:video"),
+      localFile("IMG_0002.jpg", "image/jpeg", "blob:unrelated"),
+      localFile("img_0001.heic", "image/heic", "blob:still"),
+    ]);
+
+    expect([video.previewUrl, unrelated.previewUrl, still.previewUrl]).toEqual(["blob:video", "blob:unrelated", "blob:still"]);
+    expect(video.motionMedia?.role).toBe(MotionMediaRole.VIDEO);
+    expect(still.motionMedia?.role).toBe(MotionMediaRole.STILL);
+    expect(still.motionMedia?.groupId).toBe(video.motionMedia?.groupId);
+    expect(unrelated.motionMedia).toBeUndefined();
+  });
+
+  it("leaves an ambiguous same-stem group as individual attachments", () => {
+    const files = [
+      localFile("IMG_0001.HEIC", "image/heic", "blob:still"),
+      localFile("IMG_0001.JPG", "image/jpeg", "blob:other-still"),
+      localFile("IMG_0001.MOV", "video/quicktime", "blob:video"),
+    ];
+
+    expect(pairAppleLivePhotoFiles(files)).toEqual(files);
+  });
+
   it("does not pair unsupported MIME combinations", () => {
     const [first, second] = pairAppleLivePhotoFiles([
       localFile("IMG_0001.HEIC", "image/heic", "blob:still"),
